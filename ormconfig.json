@@ -1,0 +1,9 @@
+{
+    "type": "mysql",
+    "socketPath": "/tmp/mysql.sock",
+    "username": "root",
+    "password": "",
+    "database": "test",
+    "entities": ["src/entity/*.ts"],
+    "synchronize": true
+  }

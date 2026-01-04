@@ -13,6 +13,11 @@
     "isolatedModules": true,
     "jsx": "react-jsx",
     "incremental": true,
+
+       // CRITICAL FOR TYPEOG - MUST HAVE THESE:
+       "experimentalDecorators": true,
+       "emitDecoratorMetadata": true,
+       "strictPropertyInitialization": false,
     "plugins": [
       {
         "name": "next"
