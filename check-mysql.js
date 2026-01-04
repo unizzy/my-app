@@ -1,145 +1,119 @@
 const mysql = require('mysql2');
 
-console.log('🚀 Testing MySQL/MariaDB Connection...');
-console.log('======================================\n');
+console.log('🔍 Checking MySQL connection...');
 
-// Test configurations to try
-const testConfigs = [
-  {
-    name: 'TCP Connection (localhost:3306)',
-    config: {
-      host: 'localhost',
-      port: 3306,
-      user: 'root',
-      password: '',
-      database: 'test',
-      connectTimeout: 3000
-    }
-  },
-  {
-    name: 'Socket Connection (/tmp/mysql.sock)',
-    config: {
-      socketPath: '/tmp/mysql.sock',
-      user: 'root',
-      password: '',
-      database: 'test',
-      connectTimeout: 3000
-    }
-  },
-  {
-    name: 'MAMP Socket Connection',
-    config: {
-      socketPath: '/Applications/MAMP/tmp/mysql/mysql.sock',
-      user: 'root',
-      password: 'root',
-      database: 'test',
-      connectTimeout: 3000
-    }
-  },
-  {
-    name: 'No Database (just connection)',
-    config: {
-      host: 'localhost',
-      port: 3306,
-      user: 'root',
-      password: '',
-      connectTimeout: 3000
-    }
-  }
-];
+// Create connection
+const connection = mysql.createConnection({
+  host: 'localhost',
+  port: 3306,
+  user: 'root',
+  password: '',
+  socketPath: '/Applications/MAMP/tmp/mysql/mysql.sock'
+});
 
-function testConnection(config, name) {
-  return new Promise((resolve) => {
-    console.log(`\n🔍 Testing: ${name}`);
-    console.log(`   Config: ${JSON.stringify(config, null, 2)}`);
+connection.connect((err) => {
+  if (err) {
+    console.error('❌ Connection failed:', err.message);
     
-    const connection = mysql.createConnection(config);
+    // Try different socket paths
+    const sockets = [
+      '/tmp/mysql.sock',
+      '/var/run/mysqld/mysqld.sock',
+      null // Try TCP
+    ];
     
-    // Set timeout for hanging connections
-    const timeout = setTimeout(() => {
-      console.log(`   ⏰ Timeout: Connection hanging (no response after 3 seconds)`);
-      connection.destroy();
-      resolve({ success: false, error: 'Timeout', name });
-    }, 3000);
+    let currentSocketIndex = 0;
     
-    connection.connect((err) => {
-      clearTimeout(timeout);
-      
-      if (err) {
-        console.log(`   ❌ Failed: ${err.code} - ${err.message}`);
-        connection.end();
-        resolve({ success: false, error: err.message, code: err.code, name });
+    const tryNextSocket = () => {
+      if (currentSocketIndex >= sockets.length) {
+        console.log('\n💡 All connection attempts failed.');
+        console.log('   Make sure MySQL/MariaDB is running.');
         return;
       }
       
-      console.log(`   ✅ Connected successfully!`);
+      const socketPath = sockets[currentSocketIndex];
+      console.log(`\nTrying ${socketPath ? 'socket: ' + socketPath : 'TCP connection'}`);
       
-      // Test a simple query
-      connection.query('SELECT 1 + 1 as result', (queryErr, results) => {
-        if (queryErr) {
-          console.log(`   ❌ Query failed: ${queryErr.message}`);
+      const newConnection = mysql.createConnection({
+        host: 'localhost',
+        port: 3306,
+        user: 'root',
+        password: '',
+        socketPath: socketPath
+      });
+      
+      newConnection.connect((err2) => {
+        if (err2) {
+          console.log(`❌ Failed: ${err2.message}`);
+          currentSocketIndex++;
+          setTimeout(tryNextSocket, 100);
         } else {
-          console.log(`   ✅ Query successful:`, results[0]);
-        }
-        
-        // Show databases if connection succeeded
-        if (!config.database) {
-          connection.query('SHOW DATABASES', (dbErr, databases) => {
-            if (dbErr) {
-              console.log(`   ❌ Cannot show databases: ${dbErr.message}`);
-            } else {
-              console.log(`   📊 Available databases:`);
-              databases.forEach(db => {
-                console.log(`      - ${db.Database}`);
-              });
-            }
-            connection.end();
-            resolve({ success: true, name });
-          });
-        } else {
-          connection.end();
-          resolve({ success: true, name });
+          console.log('✅ Connected successfully!');
+          testConnection(newConnection);
         }
       });
+    };
+    
+    tryNextSocket();
+    
+  } else {
+    console.log('✅ Connected successfully!');
+    testConnection(connection);
+  }
+});
+
+function testConnection(conn) {
+  // Show databases
+  conn.query('SHOW DATABASES', (err, results) => {
+    if (err) {
+      console.error('❌ Error showing databases:', err.message);
+      conn.end();
+      return;
+    }
+    
+    console.log('\n📊 Databases:');
+    results.forEach(row => {
+      console.log(`  - ${row.Database}`);
     });
+    
+    // Check if 'test' database exists
+    const testDB = results.find(r => r.Database === 'test');
+    if (testDB) {
+      console.log('\n✅ Found database: test');
+      
+      // Show tables in test
+      conn.query('SHOW TABLES FROM test', (err, tables) => {
+        if (err) {
+          console.log('  (No tables or cannot access test database)');
+          conn.end();
+          return;
+        }
+        
+        console.log('\n📋 Tables in test database:');
+        tables.forEach(table => {
+          const tableName = Object.values(table)[0];
+          console.log(`  - ${tableName}`);
+        });
+        
+        // Show data from users table if exists
+        conn.query('SELECT * FROM test.users LIMIT 5', (err, users) => {
+          if (err) {
+            console.log('  (No users table or empty)');
+          } else {
+            console.log('\n👤 Users in test.users:');
+            users.forEach(user => {
+              console.log(`  ID: ${user.id}, Email: "${user.email}", Name: "${user.name}"`);
+            });
+          }
+          
+          conn.end();
+          console.log('\n✅ Check complete!');
+        });
+      });
+      
+    } else {
+      console.log('\n❌ Database "test" not found');
+      conn.end();
+    }
   });
 }
-
-async function runAllTests() {
-  console.log('Starting all connection tests...\n');
-  
-  const results = [];
-  for (const test of testConfigs) {
-    const result = await testConnection(test.config, test.name);
-    results.push(result);
-  }
-  
-  console.log('\n======================================');
-  console.log('🎯 TEST RESULTS SUMMARY:');
-  console.log('======================================');
-  
-  const successful = results.filter(r => r.success);
-  const failed = results.filter(r => !r.success);
-  
-  if (successful.length > 0) {
-    console.log(`✅ Successful connections (${successful.length}):`);
-    successful.forEach(r => console.log(`   - ${r.name}`));
-  }
-  
-  if (failed.length > 0) {
-    console.log(`\n❌ Failed connections (${failed.length}):`);
-    failed.forEach(r => console.log(`   - ${r.name}: ${r.error}`));
-  }
-  
-  if (successful.length === 0) {
-    console.log('\n💡 TROUBLESHOOTING TIPS:');
-    console.log('   1. Make sure MySQL/MariaDB is running');
-    console.log('   2. Check with: ps aux | grep mysql');
-    console.log('   3. Try starting MySQL: brew services start mysql');
-    console.log('   4. For MAMP: Open MAMP app and start servers');
-    console.log('   5. Check if port 3306 is in use: lsof -i :3306');
-  }
-}
-
-// Run the tests
-runAllTests();
